@@ -455,10 +455,11 @@ void mg_galloc_destroy(mg_galloc * g) {
 
 void mg_galloc_reset(mg_galloc * g) {
     // 重置：清空空闲块列表（整个 buffer 重新变成一整块空闲空间）
-    g->n_free_blocks = 0;
-    g->alloc_count   = 0;
-    g->alloc_bytes   = 0;
-    g->reuse_count   = 0;
+    g->n_free_blocks   = 0;
+    g->high_water_mark = 0;
+    g->alloc_count     = 0;
+    g->alloc_bytes     = 0;
+    g->reuse_count     = 0;
 }
 
 // ===== 分配：best-fit 策略 =====
@@ -501,22 +502,15 @@ void * mg_galloc_alloc(mg_galloc * g, size_t size) {
         return ptr;
     }
 
-    // --- 第 2 步：没有合适的空闲块，从 buffer 末尾分配新区域 ---
-    // 简单实现：用一个内部变量跟踪已用末尾（类似 Arena，但支持回收）
-    // 计算方法: 遍历所有空闲块和已分配区域，找最大 offset
-    size_t max_used = 0;
-    for (int i = 0; i < g->n_free_blocks; i++) {
-        size_t end = g->free_offsets[i] + g->free_sizes[i];
-        if (end > max_used) max_used = end;
-    }
-
-    if (max_used + size > g->size) {
+    // --- 第 2 步：没有合适的空闲块，从高水位线处分配新区域 ---
+    if (g->high_water_mark + size > g->size) {
         fprintf(stderr, "Galloc: out of memory! need=%zu, available=%zu\n",
-                size, g->size - max_used);
+                size, g->size - g->high_water_mark);
         return NULL;
     }
 
-    void * ptr = (char *)g->data + max_used;
+    void * ptr = (char *)g->data + g->high_water_mark;
+    g->high_water_mark += size;
     return ptr;
 }
 
@@ -539,7 +533,7 @@ void mg_galloc_free(mg_galloc * g, void * ptr, size_t size) {
         size_t prev_end = g->free_offsets[insert_pos - 1] +
                           g->free_sizes[insert_pos - 1];
         if (prev_end == offset) {
-            // 和后一个块相邻，合并
+            // 和前一个块相邻，合并
             g->free_sizes[insert_pos - 1] += size;
             // 再检查是否和后一个块也相邻
             if (insert_pos < g->n_free_blocks &&
