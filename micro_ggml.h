@@ -127,6 +127,8 @@ typedef struct mg_galloc {
     int      n_free_blocks;
     int      max_free_blocks;
 
+    size_t high_water_mark;   // bump 分配的高水位线（已分配区域的最大偏移）
+
     // 统计（调试用）
     size_t alloc_count;       // 一共分配了多少次
     size_t alloc_bytes;       // 一共分配了多少字节
